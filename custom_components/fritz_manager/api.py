@@ -1,14 +1,16 @@
 """Small synchronous client for the FRITZ!Box TR-064 interface.
 
-Only listing hosts, renaming a host and allowing/blocking its internet access
-are implemented. Every method blocks and must run in an executor thread.
+Writing is limited to renaming a host, its internet access and Wake on LAN.
+Everything else only reads. Every method blocks: run it in an executor thread.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
+import re
 from threading import Lock
 import time
 from typing import Any
@@ -19,6 +21,7 @@ from fritzconnection.core.exceptions import (
     FritzConnectionException,
     FritzSecurityError,
 )
+from fritzconnection.lib.fritzcall import FritzCall
 from fritzconnection.lib.fritzhosts import FritzHosts
 from requests.exceptions import RequestException
 
@@ -26,6 +29,10 @@ TIMEOUT = 15
 MAX_NAME_LENGTH = 63
 # The box may need a moment until its host list shows a change.
 CONFIRM_DELAYS = (0, 1, 2)
+MISSED_CALL = 2
+
+READ_ACTION = re.compile(r"^(X_[^_]+_)?Get")
+SECRET = re.compile(r"pass|key|sid$|secret|token|pin$|psk|url|path|user", re.IGNORECASE)
 
 
 class FritzManagerError(Exception):
@@ -63,6 +70,18 @@ class NetworkDevice:
     internet: bool | None
     # Blocked individually. A profile can block a device that is not.
     locked: bool | None
+    # Link speed in Mbit/s, and the access point or switch in between.
+    speed: int | None = None
+    connected_to: str | None = None
+    ssid: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BoxExtras:
+    """Slowly changing values. None means unsupported or not permitted."""
+
+    channels: dict[int, int]
+    missed_calls: int | None
 
 
 def normalize_mac(value: str) -> str:
@@ -90,7 +109,33 @@ def parse_device(raw: dict[str, Any]) -> NetworkDevice | None:
         guest=bool(raw.get("X_AVM-DE_Guest")),
         internet=internet,
         locked=raw.get("X_AVM-DE_Disallow"),
+        speed=raw.get("X_AVM-DE_Speed") or None,
     )
+
+
+def parse_mesh(topology: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
+    """Return the mesh node and Wi-Fi name every client is connected to."""
+    nodes = topology.get("nodes") or []
+    uplinks = {
+        interface.get("uid"): (node.get("device_name"), interface.get("ssid") or None)
+        for node in nodes
+        if node.get("is_meshed")
+        for interface in node.get("node_interfaces") or []
+    }
+    result = {}
+    for node in nodes:
+        if node.get("is_meshed"):
+            continue
+        for interface in node.get("node_interfaces") or []:
+            for link in interface.get("node_links") or []:
+                uplink = uplinks.get(link.get("node_interface_1_uid"))
+                if link.get("state") != "CONNECTED" or not uplink or not uplink[0]:
+                    continue
+                try:
+                    result[normalize_mac(interface.get("mac_address") or "")] = uplink
+                except ValueError:
+                    continue
+    return result
 
 
 @contextmanager
@@ -98,15 +143,15 @@ def _translate_errors() -> Iterator[None]:
     """Turn library errors into ours, without passing on URLs or logins."""
     try:
         yield
-    except (FritzAuthorizationError, FritzSecurityError) as err:
-        raise FritzManagerAuthError("Login or permission refused") from err
+    except (FritzAuthorizationError, FritzSecurityError):
+        raise FritzManagerAuthError("Login or permission refused") from None
     except FritzConnectionException as err:
         # 866: second factor required, 867/868: blocked or busy confirming.
         if any(code in str(err) for code in ("866", "867", "868")):
-            raise FritzManagerConfirmationError("Confirmation required") from err
-        raise FritzManagerError(f"Request refused ({type(err).__name__})") from err
+            raise FritzManagerConfirmationError("Confirmation required") from None
+        raise FritzManagerError(f"Request refused ({type(err).__name__})") from None
     except (RequestException, OSError) as err:
-        raise FritzManagerError(f"Not reachable ({type(err).__name__})") from err
+        raise FritzManagerError(f"Not reachable ({type(err).__name__})") from None
 
 
 class FritzClient:
@@ -141,7 +186,18 @@ class FritzClient:
     def get_devices(self) -> dict[str, NetworkDevice]:
         """Return all known devices by MAC address."""
         with self._lock:
-            return self._get_devices()
+            devices = self._get_devices()
+            try:
+                with _translate_errors():
+                    mesh = parse_mesh(FritzHosts(self._connect()).get_mesh_topology())
+            except (FritzManagerError, ValueError):
+                mesh = {}
+        return {
+            mac: replace(device, connected_to=mesh[mac][0], ssid=mesh[mac][1])
+            if mac in mesh
+            else device
+            for mac, device in devices.items()
+        }
 
     def _get_devices(self) -> dict[str, NetworkDevice]:
         with _translate_errors():
@@ -193,3 +249,84 @@ class FritzClient:
             "The FRITZ!Box accepted the change, but the device is still "
             + ("blocked, probably by its access profile" if allowed else "allowed")
         )
+
+    def wake(self, mac: str) -> None:
+        """Send a Wake on LAN packet."""
+        with self._lock, _translate_errors():
+            self._connect().call_action(
+                "Hosts1", "X_AVM-DE_WakeOnLANByMACAddress", NewMACAddress=mac
+            )
+
+    def get_extras(self, today: date) -> BoxExtras:
+        """Read Wi-Fi channels and missed calls; leave out what is refused."""
+        channels = {}
+        for index in (1, 2):
+            try:
+                with self._lock, _translate_errors():
+                    info = self._connect().call_action(
+                        f"WLANConfiguration{index}", "GetInfo"
+                    )
+            except FritzManagerError:
+                continue
+            if info.get("NewEnable") and info.get("NewChannel"):
+                channels[index] = info["NewChannel"]
+        try:
+            missed = sum(
+                call["type"] == MISSED_CALL
+                and (call["date"] or "").startswith(today.isoformat())
+                for call in self.get_calls(1)
+            )
+        except FritzManagerError:
+            missed = None
+        return BoxExtras(channels, missed)
+
+    def get_calls(self, days: int) -> list[dict[str, Any]]:
+        """Return the call list of the last days, newest first."""
+        with self._lock, _translate_errors():
+            calls = FritzCall(self._connect()).get_calls(days=days)
+            return [
+                {
+                    "type": call.type,
+                    "name": call.Name or None,
+                    "caller": call.Caller or None,
+                    "called": call.Called or None,
+                    "date": call.date.isoformat() if call.date else None,
+                    "duration": int(call.duration.total_seconds())
+                    if call.duration
+                    else 0,
+                }
+                for call in calls
+            ]
+
+    def get_capabilities(self) -> dict[str, dict[str, list[str]]]:
+        """Return every service, its actions and their input arguments."""
+        with self._lock, _translate_errors():
+            services = self._connect().services
+            return {
+                name: {
+                    action_name: [
+                        argument.name
+                        for argument in action.arguments.values()
+                        if argument.direction == "in"
+                    ]
+                    for action_name, action in service.actions.items()
+                }
+                for name, service in services.items()
+            }
+
+    def read(
+        self, service: str, action: str, arguments: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Call any reading action. Secrets in the answer are masked."""
+        if not READ_ACTION.match(action):
+            raise FritzManagerError("Only actions that read (Get…) are allowed")
+        with self._lock, _translate_errors():
+            answer = self._connect().call_action(service, action, arguments=arguments)
+        return {
+            key: "***"
+            if SECRET.search(key)
+            else value
+            if isinstance(value, (str, int, float, bool)) or value is None
+            else str(value)
+            for key, value in answer.items()
+        }

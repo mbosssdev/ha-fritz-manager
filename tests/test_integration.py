@@ -1,5 +1,7 @@
 """Tests against the fake FRITZ!Box."""
 
+from types import SimpleNamespace
+
 from fritzconnection.core.exceptions import FritzConnectionException
 import pytest
 from requests.exceptions import ConnectTimeout
@@ -16,12 +18,14 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .conftest import DATA, HA, LAMP, OLD, PLUG, host
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from .conftest import BOX, DATA, HA, LAMP, OLD, PLUG, SERIAL, SWITCH, host
 
 
 def entity(hass, platform, key, mac):
     return er.async_get(hass).async_get_entity_id(
-        platform, DOMAIN, f"SERIAL_{mac}_{key}"
+        platform, DOMAIN, f"{SERIAL}_{mac}_{key}"
     )
 
 
@@ -29,7 +33,7 @@ def device_id(hass, mac):
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     return (
         dr.async_get(hass)
-        .async_get_device_by_identifier((DOMAIN, f"SERIAL_{mac}"), entry.entry_id)
+        .async_get_device_by_identifier((DOMAIN, f"{SERIAL}_{mac}"), entry.entry_id)
         .id
     )
 
@@ -155,7 +159,14 @@ async def test_get_devices(hass, entry):
     result = await hass.services.async_call(
         DOMAIN, "get_devices", {}, blocking=True, return_response=True
     )
-    assert {item["mac"] for item in result["devices"]} == {PLUG, LAMP, OLD, HA}
+    assert {item["mac"] for item in result["devices"]} == {
+        PLUG,
+        LAMP,
+        OLD,
+        HA,
+        BOX,
+        SWITCH,
+    }
 
 
 async def test_new_device_appears(hass, entry, box):
@@ -206,7 +217,7 @@ async def test_config_flow(hass, box, auth_error):
     box.fail = None
     flow = await hass.config_entries.flow.async_configure(flow["flow_id"], DATA)
     assert flow["type"] == "create_entry"
-    assert flow["result"].unique_id == "SERIAL"
+    assert flow["result"].unique_id == SERIAL
 
 
 async def test_reauth(hass, entry, box, auth_error):
@@ -228,3 +239,144 @@ def test_normalize_mac():
     assert normalize_mac("aa-bb-cc-00-00-01") == PLUG
     with pytest.raises(ValueError):
         normalize_mac("nope")
+
+
+def box_state(hass, platform, key):
+    name = er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{SERIAL}_{key}")
+    return hass.states.get(name) if name else None
+
+
+async def respond(hass, service, data=None):
+    return await hass.services.async_call(
+        DOMAIN, service, data or {}, blocking=True, return_response=True
+    )
+
+
+async def test_box_sensors(hass, entry):
+    assert box_state(hass, "sensor", "devices_online").state == "4"
+    blocked = box_state(hass, "sensor", "devices_blocked")
+    assert (blocked.state, blocked.attributes["devices"]) == ("1", ["Lampe"])
+    assert box_state(hass, "sensor", "wifi_channel_1").state == "6"
+    assert box_state(hass, "sensor", "wifi_channel_2") is None
+    assert box_state(hass, "sensor", "missed_calls").state == "1"
+
+
+async def test_no_call_permission_is_fine(hass, box):
+    box.calls_allowed = False
+    item = MockConfigEntry(domain=DOMAIN, data=DATA, unique_id=SERIAL)
+    item.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(item.entry_id)
+    await hass.async_block_till_done()
+    assert box_state(hass, "sensor", "missed_calls") is None
+    assert not hass.config_entries.flow.async_progress()
+    with pytest.raises(HomeAssistantError):
+        await respond(hass, "get_calls")
+
+
+async def test_unwanted_entities(hass, entry):
+    registry = er.async_get(hass)
+    assert entity(hass, "binary_sensor", "online", BOX) is None
+    assert entity(hass, "switch", "internet", SWITCH) is None
+    internet = registry.async_get(entity(hass, "switch", "internet", PLUG))
+    assert internet.entity_category == "config"
+    assert registry.async_get(entity(hass, "sensor", "speed", PLUG)).disabled
+
+
+async def test_old_box_device_is_removed(hass, box):
+    item = MockConfigEntry(domain=DOMAIN, data=DATA, unique_id=SERIAL)
+    item.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    old = registry.async_get_or_create(
+        config_entry_id=item.entry_id, identifiers={(DOMAIN, f"{SERIAL}_{BOX}")}
+    )
+    assert await hass.config_entries.async_setup(item.entry_id)
+    assert registry.async_get(old.id) is None
+
+
+async def test_mesh(hass, entry, box):
+    name = entity(hass, "binary_sensor", "online", PLUG)
+    assert hass.states.get(name).attributes["connected_to"] == "fritz.box"
+    assert hass.states.get(name).attributes["ssid"] == "Heim"
+    await switch(hass, PLUG, False)
+    assert hass.states.get(name).attributes["ssid"] == "Heim"
+
+
+async def test_wake(hass, entry, box):
+    assert entity(hass, "button", "wake", PLUG) is None
+    await hass.services.async_call(
+        "button",
+        "press",
+        {"entity_id": entity(hass, "button", "wake", HA)},
+        blocking=True,
+    )
+    assert ("X_AVM-DE_WakeOnLANByMACAddress", {"NewMACAddress": HA}) in box.calls
+
+
+async def test_new_device_event_fires_once(hass, entry, box):
+    assert box_state(hass, "event", "new_device").state == "unknown"
+    box.hosts.append(host("AA:BB:CC:00:00:09", "Neu", "192.168.178.30"))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    first = box_state(hass, "event", "new_device")
+    assert first.attributes["name"] == "Neu"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    seen = []
+    entry.runtime_data.async_listen_new_device(seen.append)
+    await entry.runtime_data.async_refresh()
+    assert not seen
+    box.hosts.append(host("AA:BB:CC:00:00:0A", "Noch eins", "192.168.178.31"))
+    await entry.runtime_data.async_refresh()
+    assert [item.name for item in seen] == ["Noch eins"]
+
+
+async def test_calls(hass, entry):
+    calls = (await respond(hass, "get_calls", {"days": 5}))["calls"]
+    assert calls[0]["name"] == "Tante"
+    assert calls[1]["duration"] == 120
+
+
+async def test_read(hass, entry, box):
+    data = {"service": "WLANConfiguration1", "action": "GetInfo"}
+    assert (await respond(hass, "read", data))["result"] == {
+        "NewEnable": True,
+        "NewChannel": 6,
+        "NewKeyPassphrase": "***",
+    }
+    before = len(box.calls)
+    for action in ("SetEnable", "Reboot", "X_AVM-DE_SetFoo", "FactoryReset"):
+        with pytest.raises(HomeAssistantError):
+            await respond(hass, "read", {"service": "X1", "action": action})
+    assert len(box.calls) == before
+
+
+async def test_new_actions_need_admin(hass, entry, hass_read_only_user):
+    for name, data in (
+        ("get_calls", {}),
+        ("get_capabilities", {}),
+        ("read", {"service": "DeviceInfo1", "action": "GetInfo"}),
+    ):
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call(
+                DOMAIN,
+                name,
+                data,
+                blocking=True,
+                return_response=True,
+                context=Context(user_id=hass_read_only_user.id),
+            )
+
+
+async def test_capabilities(hass, entry, box):
+    def argument(name, direction):
+        return SimpleNamespace(name=name, direction=direction)
+
+    action = SimpleNamespace(
+        arguments={
+            "NewIndex": argument("NewIndex", "in"),
+            "NewName": argument("NewName", "out"),
+        }
+    )
+    box.services = {"X1": SimpleNamespace(actions={"GetInfo": action})}
+    result = await respond(hass, "get_capabilities")
+    assert result == {"services": {"X1": {"GetInfo": ["NewIndex"]}}}

@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .api import NetworkDevice
 from .coordinator import FritzManagerConfigEntry
 from .entity import FritzManagerEntity, async_add_devices
 
@@ -28,6 +30,13 @@ class InternetSwitch(FritzManagerEntity, SwitchEntity):
     """On means the device may use the internet."""
 
     key = "internet"
+    # Keeps the switch away from voice assistants and from "turn everything off".
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @staticmethod
+    def supports(device: NetworkDevice) -> bool:
+        """The FRITZ!Box can only block devices that have an address."""
+        return bool(device.ip)
 
     @property
     def is_on(self) -> bool | None:

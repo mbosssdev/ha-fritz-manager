@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
 import logging
 
 from homeassistant.components import network
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
+    BoxExtras,
     BoxInfo,
     FritzClient,
     FritzManagerAuthError,
@@ -19,7 +24,7 @@ from .api import (
     FritzManagerError,
     NetworkDevice,
 )
-from .const import DOMAIN, SCAN_INTERVAL
+from .const import DOMAIN, EXTRAS_EVERY, SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,6 +37,7 @@ class FritzManagerCoordinator(DataUpdateCoordinator[dict[str, NetworkDevice]]):
     config_entry: FritzManagerConfigEntry
     box: BoxInfo
     box_device_id: str
+    extras: BoxExtras
 
     def __init__(
         self, hass: HomeAssistant, entry: FritzManagerConfigEntry, client: FritzClient
@@ -45,14 +51,49 @@ class FritzManagerCoordinator(DataUpdateCoordinator[dict[str, NetworkDevice]]):
             update_interval=SCAN_INTERVAL,
         )
         self.client = client
+        self._polls = 0
+        self._known: set[str] | None = None
+        self._store: Store[list[str]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self._new_device_listeners: list[Callable[[NetworkDevice], None]] = []
 
     async def _async_setup(self) -> None:
         self.box = await self._async_read(self.client.get_info)
+        if (stored := await self._store.async_load()) is not None:
+            self._known = set(stored)
 
     async def _async_update_data(self) -> dict[str, NetworkDevice]:
         devices = await self._async_read(self.client.get_devices)
+        if self._polls % EXTRAS_EVERY == 0:
+            self.extras = await self.hass.async_add_executor_job(
+                self.client.get_extras, dt_util.now().date()
+            )
+        self._polls += 1
         self._sync_names(devices)
+        await self._async_report_new(devices)
         return devices
+
+    async def _async_report_new(self, devices: dict[str, NetworkDevice]) -> None:
+        """Tell listeners about devices never seen before."""
+        new = devices.keys() - (self._known or set())
+        if self._known is not None:
+            for mac in new:
+                for listener in self._new_device_listeners:
+                    listener(devices[mac])
+        if new or self._known is None:
+            self._known = (self._known or set()) | new
+            await self._store.async_save(sorted(self._known))
+
+    @callback
+    def async_listen_new_device(
+        self, listener: Callable[[NetworkDevice], None]
+    ) -> CALLBACK_TYPE:
+        """Call the listener for every new device."""
+        self._new_device_listeners.append(listener)
+        return lambda: self._new_device_listeners.remove(listener)
+
+    def is_box(self, mac: str) -> bool:
+        """Return whether this is the FRITZ!Box's own entry in the list."""
+        return mac.replace(":", "") == self.box.serial.upper()
 
     async def _async_read(self, func):
         try:
@@ -78,7 +119,14 @@ class FritzManagerCoordinator(DataUpdateCoordinator[dict[str, NetworkDevice]]):
 
     async def _async_write(self, func, *args):
         try:
-            result = await self.hass.async_add_executor_job(func, *args)
+            return await self.async_call(func, *args)
+        finally:
+            await self.async_request_refresh()
+
+    async def async_call(self, func, *args):
+        """Run a client method for the user and translate its errors."""
+        try:
+            return await self.hass.async_add_executor_job(func, *args)
         except FritzManagerConfirmationError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="confirmation_required"
@@ -89,9 +137,6 @@ class FritzManagerCoordinator(DataUpdateCoordinator[dict[str, NetworkDevice]]):
                 translation_key="request_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
-        finally:
-            await self.async_request_refresh()
-        return result
 
     async def async_rename(self, mac: str, name: str) -> None:
         """Rename a device in the FRITZ!Box."""
@@ -107,4 +152,11 @@ class FritzManagerCoordinator(DataUpdateCoordinator[dict[str, NetworkDevice]]):
         device = await self._async_write(
             self.client.set_internet, mac, allowed, own_ips
         )
-        self.async_set_updated_data({**self.data, mac: device})
+        current = replace(
+            self.data.get(mac, device), internet=device.internet, locked=device.locked
+        )
+        self.async_set_updated_data({**self.data, mac: current})
+
+    async def async_wake(self, mac: str) -> None:
+        """Wake a device."""
+        await self.async_call(self.client.wake, mac)

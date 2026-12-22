@@ -9,8 +9,9 @@ from homeassistant.const import (
     CONF_USERNAME,
     Platform,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .api import FritzClient
@@ -19,7 +20,13 @@ from .coordinator import FritzManagerConfigEntry, FritzManagerCoordinator
 from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SWITCH]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.EVENT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -52,8 +59,28 @@ async def async_setup_entry(
         configuration_url=f"http://{entry.data[CONF_HOST]}",
     )
     coordinator.box_device_id = box_device.id
+    _async_clean_up(hass, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+@callback
+def _async_clean_up(hass: HomeAssistant, coordinator: FritzManagerCoordinator) -> None:
+    """Remove what version 0.1.0 created for the FRITZ!Box itself."""
+    registry = dr.async_get(hass)
+    entry_id = coordinator.config_entry.entry_id
+    for mac in filter(coordinator.is_box, coordinator.data):
+        if device := registry.async_get_device_by_identifier(
+            (DOMAIN, coordinator.device_key(mac)), entry_id
+        ):
+            registry.async_remove_device(device.id)
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: FritzManagerConfigEntry
+) -> None:
+    """Delete stored data together with the FRITZ!Box."""
+    await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}").async_remove()
 
 
 async def async_unload_entry(

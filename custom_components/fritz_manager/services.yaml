@@ -22,3 +22,28 @@ set_internet_access:
       selector:
         boolean:
 get_devices:
+get_calls:
+  fields:
+    days:
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 999
+          mode: box
+get_capabilities:
+read:
+  fields:
+    service:
+      required: true
+      example: WANIPConnection1
+      selector:
+        text:
+    action:
+      required: true
+      example: GetInfo
+      selector:
+        text:
+    arguments:
+      selector:
+        object:

@@ -1,12 +1,62 @@
 {
   "entity": {
     "switch": {
-      "internet": {"default": "mdi:web", "state": {"off": "mdi:web-off"}}
+      "internet": {
+        "default": "mdi:web",
+        "state": {
+          "off": "mdi:web-off"
+        }
+      }
+    },
+    "button": {
+      "wake": {
+        "default": "mdi:power"
+      }
+    },
+    "event": {
+      "new_device": {
+        "default": "mdi:devices"
+      }
+    },
+    "sensor": {
+      "devices_online": {
+        "default": "mdi:lan-connect"
+      },
+      "devices_blocked": {
+        "default": "mdi:web-off"
+      },
+      "wifi_channel_1": {
+        "default": "mdi:wifi"
+      },
+      "wifi_channel_2": {
+        "default": "mdi:wifi"
+      },
+      "missed_calls": {
+        "default": "mdi:phone-missed"
+      },
+      "speed": {
+        "default": "mdi:speedometer"
+      }
     }
   },
   "services": {
-    "rename_device": {"service": "mdi:rename"},
-    "set_internet_access": {"service": "mdi:web-check"},
-    "get_devices": {"service": "mdi:format-list-bulleted"}
+    "rename_device": {
+      "service": "mdi:rename"
+    },
+    "set_internet_access": {
+      "service": "mdi:web-check"
+    },
+    "get_devices": {
+      "service": "mdi:format-list-bulleted"
+    },
+    "get_calls": {
+      "service": "mdi:phone-log"
+    },
+    "get_capabilities": {
+      "service": "mdi:magnify"
+    },
+    "read": {
+      "service": "mdi:database-search"
+    }
   }
 }

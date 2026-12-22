@@ -41,6 +41,43 @@
       "internet": {
         "name": "Internetzugang"
       }
+    },
+    "button": {
+      "wake": {
+        "name": "Aufwecken"
+      }
+    },
+    "event": {
+      "new_device": {
+        "name": "Neues Gerät",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_device": "Neues Gerät"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "speed": {
+        "name": "Verbindungsgeschwindigkeit"
+      },
+      "devices_online": {
+        "name": "Geräte online"
+      },
+      "devices_blocked": {
+        "name": "Geräte ohne Internet"
+      },
+      "wifi_channel_1": {
+        "name": "WLAN-Kanal 2,4 GHz"
+      },
+      "wifi_channel_2": {
+        "name": "WLAN-Kanal 5 GHz"
+      },
+      "missed_calls": {
+        "name": "Verpasste Anrufe heute"
+      }
     }
   },
   "exceptions": {
@@ -52,6 +89,9 @@
     },
     "unknown_device": {
       "message": "Dieses Gerät gehört nicht zu FRITZ! Manager oder ist der FRITZ!Box nicht mehr bekannt."
+    },
+    "no_box": {
+      "message": "Es ist keine FRITZ!Box verbunden."
     }
   },
   "services": {
@@ -86,6 +126,38 @@
     "get_devices": {
       "name": "Geräteliste abrufen",
       "description": "Gibt alle bekannten Geräte zurück, auch solche, die offline sind."
+    },
+    "get_calls": {
+      "name": "Anrufliste abrufen",
+      "description": "Der FRITZ!Box-Benutzer braucht dafür die Berechtigung für Sprachnachrichten und Anrufliste.",
+      "fields": {
+        "days": {
+          "name": "Tage",
+          "description": "Wie viele Tage zurück."
+        }
+      }
+    },
+    "get_capabilities": {
+      "name": "Fähigkeiten auflisten",
+      "description": "Zeigt alle Dienste und Aktionen, die diese FRITZ!Box anbietet."
+    },
+    "read": {
+      "name": "Wert auslesen",
+      "description": "Ruft eine beliebige lesende Aktion auf. Geheime Werte werden verdeckt.",
+      "fields": {
+        "service": {
+          "name": "Dienst",
+          "description": "Name aus der Liste der Fähigkeiten."
+        },
+        "action": {
+          "name": "Aktion",
+          "description": "Beginnt mit Get oder X_AVM-DE_Get."
+        },
+        "arguments": {
+          "name": "Argumente",
+          "description": "Eingabewerte, falls nötig."
+        }
+      }
     }
   }
 }

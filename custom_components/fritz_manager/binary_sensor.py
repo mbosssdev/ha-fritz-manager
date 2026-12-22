@@ -49,4 +49,6 @@ class OnlineSensor(FritzManagerEntity, BinarySensorEntity):
             "mac_address": device.mac,
             "connection": device.connection,
             "guest": device.guest,
+            "connected_to": device.connected_to,
+            "ssid": device.ssid,
         }

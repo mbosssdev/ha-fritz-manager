@@ -41,6 +41,43 @@
       "internet": {
         "name": "Internet access"
       }
+    },
+    "button": {
+      "wake": {
+        "name": "Wake up"
+      }
+    },
+    "event": {
+      "new_device": {
+        "name": "New device",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_device": "New device"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "speed": {
+        "name": "Link speed"
+      },
+      "devices_online": {
+        "name": "Devices online"
+      },
+      "devices_blocked": {
+        "name": "Devices without internet"
+      },
+      "wifi_channel_1": {
+        "name": "Wi-Fi channel 2.4 GHz"
+      },
+      "wifi_channel_2": {
+        "name": "Wi-Fi channel 5 GHz"
+      },
+      "missed_calls": {
+        "name": "Missed calls today"
+      }
     }
   },
   "exceptions": {
@@ -52,6 +89,9 @@
     },
     "unknown_device": {
       "message": "This device does not belong to FRITZ! Manager or the FRITZ!Box no longer knows it."
+    },
+    "no_box": {
+      "message": "No FRITZ!Box is connected."
     }
   },
   "services": {
@@ -86,6 +126,38 @@
     "get_devices": {
       "name": "Get device list",
       "description": "Returns all known devices, including offline ones."
+    },
+    "get_calls": {
+      "name": "Get call list",
+      "description": "The FRITZ!Box user needs the permission for voice messages and the call list.",
+      "fields": {
+        "days": {
+          "name": "Days",
+          "description": "How many days back."
+        }
+      }
+    },
+    "get_capabilities": {
+      "name": "List capabilities",
+      "description": "Shows all services and actions this FRITZ!Box offers."
+    },
+    "read": {
+      "name": "Read value",
+      "description": "Calls any reading action. Secret values are masked.",
+      "fields": {
+        "service": {
+          "name": "Service",
+          "description": "Name from the list of capabilities."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Starts with Get or X_AVM-DE_Get."
+        },
+        "arguments": {
+          "name": "Arguments",
+          "description": "Input values if needed."
+        }
+      }
     }
   }
 }

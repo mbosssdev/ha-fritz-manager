@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -36,6 +34,11 @@ class FritzManagerEntity(CoordinatorEntity[FritzManagerCoordinator]):
             via_device_id=coordinator.box_device_id,
         )
 
+    @staticmethod
+    def supports(device: NetworkDevice) -> bool:
+        """Return whether the entity makes sense for the device."""
+        return True
+
     @property
     def device(self) -> NetworkDevice | None:
         """Return the current data of the device."""
@@ -47,12 +50,26 @@ class FritzManagerEntity(CoordinatorEntity[FritzManagerCoordinator]):
         return super().available and self.device is not None
 
 
+class FritzBoxEntity(CoordinatorEntity[FritzManagerCoordinator]):
+    """Entity belonging to the FRITZ!Box itself."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: FritzManagerCoordinator, key: str) -> None:
+        """Initialize."""
+        super().__init__(coordinator)
+        unique_id = str(coordinator.config_entry.unique_id)
+        self._attr_unique_id = f"{unique_id}_{key}"
+        self._attr_translation_key = key
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, unique_id)})
+
+
 @callback
 def async_add_devices(
     hass: HomeAssistant,
     entry: FritzManagerConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
-    entity_class: Callable[[FritzManagerCoordinator, str], FritzManagerEntity],
+    entity_class: type[FritzManagerEntity],
 ) -> None:
     """Add entities for devices now and whenever new ones appear.
 
@@ -74,6 +91,8 @@ def async_add_devices(
             mac
             for mac, device in coordinator.data.items()
             if mac not in added
+            and not coordinator.is_box(mac)
+            and entity_class.supports(device)
             and (
                 device.active
                 or f"{coordinator.device_key(mac)}_{entity_class.key}" in registered

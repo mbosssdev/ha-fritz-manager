@@ -4,23 +4,38 @@ Netzwerkgeräte der FRITZ!Box in Home Assistant sehen, **umbenennen** und ihren
 **Internetzugang sperren oder freigeben**. Läuft neben der offiziellen
 Integration „FRITZ!Box Tools“ und ersetzt sie nicht.
 
-> Version 0.1.0 ist mit einer simulierten FRITZ!Box getestet, noch nicht mit
-> einer echten. Probiere sie zuerst mit einem unwichtigen Gerät aus.
+> Getestet mit einer simulierten FRITZ!Box; Geräteliste und Umbenennen auch mit
+> einer FRITZ!Box 6660 Cable (FRITZ!OS 8.51). Probiere Sperren zuerst mit einem
+> unwichtigen Gerät aus.
 
 ## Funktionen
 
 Für jedes Gerät, das online ist oder es seit der Einrichtung einmal war:
 
 - **Internetzugang** (Schalter): ein = erlaubt, aus = gesperrt
-- **Online** (Sensor) mit IP-Adresse, MAC-Adresse und Verbindungsart
+- **Online** mit IP, MAC, Verbindungsart, WLAN-Name und Mesh-Zugangspunkt
+- **Verbindungsgeschwindigkeit** (anfangs deaktiviert)
+- **Aufwecken** (Wake on LAN) bei Geräten am Kabel
 
-Aktionen:
+Für die FRITZ!Box:
+
+- **Neues Gerät**: Ereignis, sobald ein unbekanntes Gerät auftaucht
+- Geräte online, Geräte ohne Internet (mit Namen), WLAN-Kanäle
+- Verpasste Anrufe heute, wenn der Benutzer die Anrufliste sehen darf
+
+Aktionen, nur für Administratoren:
 
 | Aktion | Wirkung |
 |---|---|
 | `fritz_manager.rename_device` | Gerät direkt in der FRITZ!Box umbenennen |
 | `fritz_manager.set_internet_access` | Ein oder mehrere Geräte sperren oder freigeben |
 | `fritz_manager.get_devices` | Liste aller bekannten Geräte, auch offline |
+| `fritz_manager.get_calls` | Anrufliste |
+| `fritz_manager.get_capabilities` | Alles, was diese FRITZ!Box per TR-064 anbietet |
+| `fritz_manager.read` | Beliebigen Wert auslesen, Geheimes wird verdeckt |
+
+WLAN schalten, Neustart, Durchsatz und Portfreigaben bietet schon die
+offizielle Integration „FRITZ!Box Tools“.
 
 ## Installation
 

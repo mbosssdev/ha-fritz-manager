@@ -24,6 +24,10 @@ from .const import DOMAIN
 from .coordinator import FritzManagerCoordinator
 
 ATTR_ALLOWED = "allowed"
+ATTR_ACTION = "action"
+ATTR_ARGUMENTS = "arguments"
+ATTR_DAYS = "days"
+ATTR_SERVICE = "service"
 
 
 def _coordinators(hass: HomeAssistant) -> list[FritzManagerCoordinator]:
@@ -48,6 +52,12 @@ def _resolve(
     )
 
 
+def _first(hass: HomeAssistant) -> FritzManagerCoordinator:
+    if coordinators := _coordinators(hass):
+        return coordinators[0]
+    raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_box")
+
+
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the actions."""
@@ -69,6 +79,27 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 for coordinator in _coordinators(hass)
                 for device in coordinator.data.values()
             ]
+        }
+
+    async def get_calls(call: ServiceCall) -> ServiceResponse:
+        box = _first(hass)
+        return {
+            "calls": await box.async_call(box.client.get_calls, call.data[ATTR_DAYS])
+        }
+
+    async def get_capabilities(call: ServiceCall) -> ServiceResponse:
+        box = _first(hass)
+        return {"services": await box.async_call(box.client.get_capabilities)}
+
+    async def read(call: ServiceCall) -> ServiceResponse:
+        box = _first(hass)
+        return {
+            "result": await box.async_call(
+                box.client.read,
+                call.data[ATTR_SERVICE],
+                call.data[ATTR_ACTION],
+                call.data[ATTR_ARGUMENTS],
+            )
         }
 
     async_register_admin_service(
@@ -105,5 +136,41 @@ def async_setup_services(hass: HomeAssistant) -> None:
         "get_devices",
         get_devices,
         vol.Schema({}),
+        supports_response=SupportsResponse.ONLY,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "get_calls",
+        get_calls,
+        vol.Schema(
+            {
+                vol.Optional(ATTR_DAYS, default=7): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=999)
+                )
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "get_capabilities",
+        get_capabilities,
+        vol.Schema({}),
+        supports_response=SupportsResponse.ONLY,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "read",
+        read,
+        vol.Schema(
+            {
+                vol.Required(ATTR_SERVICE): cv.string,
+                vol.Required(ATTR_ACTION): cv.string,
+                vol.Optional(ATTR_ARGUMENTS, default=dict): dict,
+            }
+        ),
         supports_response=SupportsResponse.ONLY,
     )
