@@ -47,3 +47,9 @@ read:
     arguments:
       selector:
         object:
+read_web:
+  fields:
+    mac_address:
+      example: AA:BB:CC:DD:EE:FF
+      selector:
+        text:

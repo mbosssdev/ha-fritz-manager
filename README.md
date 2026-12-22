@@ -36,6 +36,7 @@ Aktionen, nur für Administratoren:
 | `fritz_manager.get_devices` | Liste aller bekannten Geräte, auch offline |
 | `fritz_manager.get_calls` | Anrufliste |
 | `fritz_manager.get_capabilities` | Alles, was diese FRITZ!Box per TR-064 anbietet |
+| `fritz_manager.read_web` | Geräteliste oder Geräteformular aus der Weboberfläche lesen |
 | `fritz_manager.read` | Beliebigen Wert auslesen, Geheimes wird verdeckt |
 
 WLAN schalten, Neustart, Durchsatz und Portfreigaben bietet schon die
@@ -67,6 +68,8 @@ offizielle Integration „FRITZ!Box Tools“.
 
 ## Grenzen
 
+- `read_web` nutzt die nicht dokumentierte Weboberfläche. Nach einem Update von
+  FRITZ!OS kann es ausfallen.
 - Meldet die FRITZ!Box keinen Zugangsstatus, zeigt der Schalter „Unbekannt“.
 - Ein Zugangsprofil kann ein Gerät weiter sperren, obwohl der Schalter es
   freigeben soll. Das wird als Fehler gemeldet.

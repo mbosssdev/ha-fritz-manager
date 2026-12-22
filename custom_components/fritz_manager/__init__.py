@@ -19,6 +19,7 @@ from .api import FritzClient
 from .const import DOMAIN
 from .coordinator import FritzManagerConfigEntry, FritzManagerCoordinator
 from .services import async_setup_services
+from .web import FritzWeb
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [
@@ -41,13 +42,14 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: FritzManagerConfigEntry
 ) -> bool:
     """Set up one FRITZ!Box."""
-    client = FritzClient(
+    login = (
         entry.data[CONF_HOST],
         entry.data[CONF_USERNAME],
         entry.data[CONF_PASSWORD],
         entry.data[CONF_SSL],
     )
-    coordinator = FritzManagerCoordinator(hass, entry, client)
+    coordinator = FritzManagerCoordinator(hass, entry, FritzClient(*login))
+    coordinator.web = FritzWeb(*login)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
 

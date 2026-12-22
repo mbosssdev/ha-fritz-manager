@@ -175,6 +175,16 @@
           "description": "Eingabewerte, falls nötig."
         }
       }
+    },
+    "read_web": {
+      "name": "Weboberfläche auslesen",
+      "description": "Liest die Geräteliste oder das Formular eines Geräts aus der FRITZ!Box-Oberfläche. Ändert nichts.",
+      "fields": {
+        "mac_address": {
+          "name": "MAC-Adresse",
+          "description": "Leer lassen für die ganze Liste."
+        }
+      }
     }
   }
 }

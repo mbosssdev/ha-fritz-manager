@@ -74,6 +74,9 @@
     },
     "read": {
       "service": "mdi:database-search"
+    },
+    "read_web": {
+      "service": "mdi:web"
     }
   }
 }

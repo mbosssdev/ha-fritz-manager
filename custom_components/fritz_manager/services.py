@@ -19,7 +19,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
 
-from .api import MAX_NAME_LENGTH
+from .api import MAX_NAME_LENGTH, normalize_mac
 from .const import DOMAIN
 from .coordinator import FritzManagerCoordinator
 
@@ -28,6 +28,7 @@ ATTR_ACTION = "action"
 ATTR_ARGUMENTS = "arguments"
 ATTR_DAYS = "days"
 ATTR_SERVICE = "service"
+ATTR_MAC = "mac_address"
 
 
 def _coordinators(hass: HomeAssistant) -> list[FritzManagerCoordinator]:
@@ -102,6 +103,20 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
         }
 
+    async def read_web(call: ServiceCall) -> ServiceResponse:
+        box = _first(hass)
+        if mac := call.data.get(ATTR_MAC):
+            return await box.async_call(box.web.read_device_form, mac)
+        return await box.async_call(box.web.read_device_list)
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "read_web",
+        read_web,
+        vol.Schema({vol.Optional(ATTR_MAC): vol.All(cv.string, normalize_mac)}),
+        supports_response=SupportsResponse.ONLY,
+    )
     async_register_admin_service(
         hass,
         DOMAIN,

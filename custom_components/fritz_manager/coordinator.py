@@ -25,6 +25,7 @@ from .api import (
     NetworkDevice,
 )
 from .const import DOMAIN, EXTRAS_EVERY, SCAN_INTERVAL
+from .web import FritzWeb
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ class FritzManagerCoordinator(DataUpdateCoordinator[dict[str, NetworkDevice]]):
     """Holds the device list of one FRITZ!Box."""
 
     config_entry: FritzManagerConfigEntry
+    web: FritzWeb
     box: BoxInfo
     box_device_id: str
     extras: BoxExtras

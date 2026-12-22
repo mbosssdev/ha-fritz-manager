@@ -175,6 +175,16 @@
           "description": "Input values if needed."
         }
       }
+    },
+    "read_web": {
+      "name": "Read web interface",
+      "description": "Reads the device list or the form of one device from the FRITZ!Box interface. Changes nothing.",
+      "fields": {
+        "mac_address": {
+          "name": "MAC address",
+          "description": "Leave empty for the whole list."
+        }
+      }
     }
   }
 }
