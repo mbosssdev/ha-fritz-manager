@@ -1,19 +1,21 @@
 """Small synchronous client for the FRITZ!Box TR-064 interface.
 
-Writing is limited to renaming a host, its internet access and Wake on LAN.
+Writing is limited to hosts (name, internet access, profile, priority, waking),
+alarm clocks and the file servers in the home network.
 Everything else only reads. Every method blocks: run it in an executor thread.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import re
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
-import re
 from threading import Lock
-import time
 from typing import Any
+from xml.etree import ElementTree
 
 from fritzconnection import FritzConnection
 from fritzconnection.core.exceptions import (
@@ -30,6 +32,15 @@ MAX_NAME_LENGTH = 63
 # The box may need a moment until its host list shows a change.
 CONFIRM_DELAYS = (0, 1, 2)
 MISSED_CALL = 2
+ALARM_CLOCKS = 3
+# The FRITZ!Box leaves the name of its built-in profiles empty.
+PROFILE_NAMES = {"Standard": "Standard", "Unrestricted": "Unbeschränkt"}
+SERVERS = {
+    "ftp": ("SetFTPServer", "NewFTPEnable"),
+    "smb": ("SetSMBServer", "NewSMBEnable"),
+}
+
+PROTECTED = "This is Home Assistant itself; blocking it would cut you off"
 
 READ_ACTION = re.compile(r"^(X_[^_]+_)?Get")
 SECRET = re.compile(r"pass|key|sid$|secret|token|pin$|psk|url|path|user", re.IGNORECASE)
@@ -74,6 +85,19 @@ class NetworkDevice:
     speed: int | None = None
     connected_to: str | None = None
     ssid: str | None = None
+    profile: str | None = None
+    priority: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AlarmClock:
+    """An alarm clock that rings a phone."""
+
+    enabled: bool
+    name: str
+    time: str
+    weekdays: str
+    phone: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +106,9 @@ class BoxExtras:
 
     channels: dict[int, int]
     missed_calls: int | None
+    profiles: dict[str, str]
+    alarms: dict[int, AlarmClock]
+    servers: dict[str, bool]
 
 
 def normalize_mac(value: str) -> str:
@@ -110,7 +137,26 @@ def parse_device(raw: dict[str, Any]) -> NetworkDevice | None:
         internet=internet,
         locked=raw.get("X_AVM-DE_Disallow"),
         speed=raw.get("X_AVM-DE_Speed") or None,
+        profile=raw.get("X_AVM-DE_FilterProfileID") or None,
+        priority=None
+        if raw.get("X_AVM-DE_Priority") is None
+        else str(raw["X_AVM-DE_Priority"]) in ("1", "True"),
     )
+
+
+def parse_profiles(xml: str) -> dict[str, str]:
+    """Return the names of the access profiles by ID, without the guest one."""
+    result = {}
+    for item in ElementTree.fromstring(xml.strip()).iter("FilterProfile"):
+        kind = item.findtext("FilterProfileType") or ""
+        profile_id = item.findtext("FilterProfileID")
+        if not profile_id or kind == "Guest":
+            continue
+        name = item.findtext("Name") or PROFILE_NAMES.get(kind, kind or profile_id)
+        if name in result.values():
+            name = f"{name} ({profile_id})"
+        result[profile_id] = name
+    return result
 
 
 def parse_mesh(topology: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
@@ -219,20 +265,9 @@ class FritzClient:
         never blocks the wrong one.
         """
         with self._lock:
-            devices = self._get_devices()
-            if (device := devices.get(mac)) is None:
-                raise FritzManagerError("Device is no longer known to the FRITZ!Box")
-            if not device.ip:
-                raise FritzManagerError("Device has no IPv4 address at the moment")
-            if any(
-                other.mac != mac and other.ip == device.ip and other.active
-                for other in devices.values()
-            ):
-                raise FritzManagerError("Another active device uses this IP address")
+            device = self._find_for_write(mac)
             if not allowed and device.ip in protected_ips:
-                raise FritzManagerError(
-                    "This is Home Assistant itself; blocking it would cut you off"
-                )
+                raise FritzManagerError(PROTECTED)
             with _translate_errors():
                 self._connect().call_action(
                     "X_AVM-DE_HostFilter1",
@@ -240,15 +275,76 @@ class FritzClient:
                     NewIPv4Address=device.ip,
                     NewDisallow=not allowed,
                 )
-            for delay in CONFIRM_DELAYS:
-                time.sleep(delay)
-                after = self._get_devices().get(mac, device)
-                if after.internet in (None, allowed):
-                    return after
+            if after := self._wait_for(
+                device, lambda item: item.internet in (None, allowed)
+            ):
+                return after
         raise FritzManagerError(
             "The FRITZ!Box accepted the change, but the device is still "
             + ("blocked, probably by its access profile" if allowed else "allowed")
         )
+
+    def set_profile(
+        self, mac: str, profile: str, protected_ips: set[str]
+    ) -> NetworkDevice:
+        """Assign an access profile and return the state afterwards."""
+        with self._lock:
+            device = self._find_for_write(mac)
+            if device.ip in protected_ips:
+                raise FritzManagerError(PROTECTED)
+            with _translate_errors():
+                self._connect().call_action(
+                    "X_AVM-DE_HostFilter1",
+                    "AddHostEntryToFilterProfile",
+                    NewIPv4Address=device.ip,
+                    NewFilterProfileID=profile,
+                )
+            if after := self._wait_for(device, lambda item: item.profile == profile):
+                return after
+        raise FritzManagerError("The FRITZ!Box did not take over the profile")
+
+    def set_priority(self, mac: str, priority: bool) -> NetworkDevice:
+        """Prefer a device when the connection is busy."""
+        with self._lock:
+            device = self._find_for_write(mac)
+            with _translate_errors():
+                self._connect().call_action(
+                    "Hosts1",
+                    "X_AVM-DE_SetPrioritizationByIP",
+                    arguments={
+                        "NewIPAddress": device.ip,
+                        "NewX_AVM-DE_Priority": priority,
+                    },
+                )
+            if after := self._wait_for(
+                device, lambda item: item.priority in (None, priority)
+            ):
+                return after
+        raise FritzManagerError("The FRITZ!Box did not take over the priority")
+
+    def _wait_for(
+        self, device: NetworkDevice, done: Callable[[NetworkDevice], bool]
+    ) -> NetworkDevice | None:
+        for delay in CONFIRM_DELAYS:
+            time.sleep(delay)
+            after = self._get_devices().get(device.mac, device)
+            if done(after):
+                return after
+        return None
+
+    def _find_for_write(self, mac: str) -> NetworkDevice:
+        """Read the device again and make sure its address is its own."""
+        devices = self._get_devices()
+        if (device := devices.get(mac)) is None:
+            raise FritzManagerError("Device is no longer known to the FRITZ!Box")
+        if not device.ip:
+            raise FritzManagerError("Device has no IPv4 address at the moment")
+        if any(
+            other.mac != mac and other.ip == device.ip and other.active
+            for other in devices.values()
+        ):
+            raise FritzManagerError("Another active device uses this IP address")
+        return device
 
     def wake(self, mac: str) -> None:
         """Send a Wake on LAN packet."""
@@ -278,7 +374,69 @@ class FritzClient:
             )
         except FritzManagerError:
             missed = None
-        return BoxExtras(channels, missed)
+        return BoxExtras(
+            channels,
+            missed,
+            self._optional(self._get_profiles),
+            self._optional(self._get_alarms),
+            self._optional(self._get_servers),
+        )
+
+    def _optional[T](self, func: Callable[[FritzConnection], dict[T, Any]]):
+        """Run a query that not every box or login supports."""
+        try:
+            with self._lock, _translate_errors():
+                return func(self._connect())
+        except (FritzManagerError, ElementTree.ParseError, KeyError):
+            return {}
+
+    @staticmethod
+    def _get_profiles(connection: FritzConnection) -> dict[str, str]:
+        answer = connection.call_action("X_AVM-DE_HostFilter1", "GetFilterProfiles")
+        return parse_profiles(answer["NewFilterProfileList"])
+
+    @staticmethod
+    def _get_alarms(connection: FritzConnection) -> dict[int, AlarmClock]:
+        result = {}
+        for index in range(ALARM_CLOCKS):
+            item = connection.call_action(
+                "X_VoIP1", "X_AVM-DE_GetAlarmClock", NewIndex=index
+            )
+            prefix = "NewX_AVM-DE_AlarmClock"
+            clock = str(item[f"{prefix}Time"]).zfill(4)
+            result[index] = AlarmClock(
+                enabled=item[f"{prefix}Enable"],
+                name=item[f"{prefix}Name"],
+                time=f"{clock[:2]}:{clock[2:]}",
+                weekdays=item[f"{prefix}Weekdays"] or "",
+                phone=item[f"{prefix}PhoneName"] or "",
+            )
+        return result
+
+    @staticmethod
+    def _get_servers(connection: FritzConnection) -> dict[str, bool]:
+        info = connection.call_action("X_AVM-DE_Storage1", "GetInfo")
+        return {key: info[argument] for key, (_, argument) in SERVERS.items()}
+
+    def set_alarm(self, index: int, enabled: bool) -> None:
+        """Switch an alarm clock on or off."""
+        with self._lock, _translate_errors():
+            self._connect().call_action(
+                "X_VoIP1",
+                "X_AVM-DE_SetAlarmClockEnable",
+                arguments={
+                    "NewIndex": index,
+                    "NewX_AVM-DE_AlarmClockEnable": enabled,
+                },
+            )
+
+    def set_server(self, key: str, enabled: bool) -> None:
+        """Switch a file server in the home network on or off."""
+        action, argument = SERVERS[key]
+        with self._lock, _translate_errors():
+            self._connect().call_action(
+                "X_AVM-DE_Storage1", action, arguments={argument: enabled}
+            )
 
     def get_calls(self, days: int) -> list[dict[str, Any]]:
         """Return the call list of the last days, newest first."""

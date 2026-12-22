@@ -6,6 +6,18 @@
         "state": {
           "off": "mdi:web-off"
         }
+      },
+      "priority": {
+        "default": "mdi:priority-high"
+      },
+      "alarm": {
+        "default": "mdi:alarm"
+      },
+      "server_ftp": {
+        "default": "mdi:folder-network"
+      },
+      "server_smb": {
+        "default": "mdi:folder-network"
       }
     },
     "button": {
@@ -36,6 +48,11 @@
       },
       "speed": {
         "default": "mdi:speedometer"
+      }
+    },
+    "select": {
+      "profile": {
+        "default": "mdi:shield-account"
       }
     }
   },

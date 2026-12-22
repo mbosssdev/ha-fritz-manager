@@ -40,6 +40,18 @@
     "switch": {
       "internet": {
         "name": "Internetzugang"
+      },
+      "priority": {
+        "name": "Priorisiert"
+      },
+      "alarm": {
+        "name": "Wecker {number}"
+      },
+      "server_ftp": {
+        "name": "FTP-Server im Heimnetz"
+      },
+      "server_smb": {
+        "name": "Netzlaufwerk (SMB)"
       }
     },
     "button": {
@@ -77,6 +89,11 @@
       },
       "missed_calls": {
         "name": "Verpasste Anrufe heute"
+      }
+    },
+    "select": {
+      "profile": {
+        "name": "Zugangsprofil"
       }
     }
   },

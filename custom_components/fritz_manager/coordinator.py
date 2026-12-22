@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import replace
-import logging
 
 from homeassistant.components import network
 from homeassistant.config_entries import ConfigEntry
@@ -144,18 +144,42 @@ class FritzManagerCoordinator(DataUpdateCoordinator[dict[str, NetworkDevice]]):
 
     async def async_set_internet(self, mac: str, allowed: bool) -> None:
         """Allow or block a device."""
-        own_ips = {
+        self._merge(
+            await self._async_write(
+                self.client.set_internet, mac, allowed, await self._async_own_ips()
+            )
+        )
+
+    async def async_set_profile(self, mac: str, profile: str) -> None:
+        """Assign an access profile."""
+        self._merge(
+            await self._async_write(
+                self.client.set_profile, mac, profile, await self._async_own_ips()
+            )
+        )
+
+    async def async_set_priority(self, mac: str, priority: bool) -> None:
+        """Prefer a device."""
+        self._merge(await self._async_write(self.client.set_priority, mac, priority))
+
+    async def async_set_box(self, func, *args) -> None:
+        """Change a setting of the FRITZ!Box and read the settings again."""
+        self._polls = 0
+        await self._async_write(func, *args)
+
+    async def _async_own_ips(self) -> set[str]:
+        return {
             ip["address"]
             for adapter in await network.async_get_adapters(self.hass)
             for ip in adapter["ipv4"]
         }
-        device = await self._async_write(
-            self.client.set_internet, mac, allowed, own_ips
-        )
-        current = replace(
-            self.data.get(mac, device), internet=device.internet, locked=device.locked
-        )
-        self.async_set_updated_data({**self.data, mac: current})
+
+    @callback
+    def _merge(self, device: NetworkDevice) -> None:
+        """Show a change at once; mesh details only come with the next poll."""
+        if old := self.data.get(device.mac):
+            device = replace(device, connected_to=old.connected_to, ssid=old.ssid)
+        self.async_set_updated_data({**self.data, device.mac: device})
 
     async def async_wake(self, mac: str) -> None:
         """Wake a device."""

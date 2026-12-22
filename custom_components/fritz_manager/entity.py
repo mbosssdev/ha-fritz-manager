@@ -3,14 +3,30 @@
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import NetworkDevice
 from .const import DOMAIN
 from .coordinator import FritzManagerConfigEntry, FritzManagerCoordinator
+
+
+class AdminOnlyEntity(Entity):
+    """Entity that only administrators may operate.
+
+    Home Assistant lets every user operate entities, so this checks it itself.
+    Automations run without a user and stay allowed.
+    """
+
+    async def _async_require_admin(self) -> None:
+        if self._context and self._context.user_id:
+            user = await self.hass.auth.async_get_user(self._context.user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(context=self._context, entity_id=self.entity_id)
 
 
 class FritzManagerEntity(CoordinatorEntity[FritzManagerCoordinator]):

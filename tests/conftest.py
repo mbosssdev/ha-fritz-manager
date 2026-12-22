@@ -12,6 +12,16 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 DATA = {"host": "192.168.178.1", "username": "ha", "password": "pw", "ssl": True}
 PLUG, LAMP, OLD, HA, BOX, SWITCH = (f"AA:BB:CC:00:00:0{i}" for i in range(1, 7))
+PROFILES = "<FilterProfileList>%s</FilterProfileList>\n" % "".join(
+    f"<FilterProfile><FilterProfileID>{i}</FilterProfileID><Name>{n}</Name>"
+    f"<FilterProfileType>{t}</FilterProfileType></FilterProfile>"
+    for i, n, t in (
+        ("filtprof2", "", "Guest"),
+        ("filtprof1", "", "Standard"),
+        ("filtprof3", "", "Unrestricted"),
+        ("filtprof4262", "Kein Internet", "Personal"),
+    )
+)
 SERIAL = "AABBCC000005"
 MESH = {
     "nodes": [
@@ -46,6 +56,8 @@ def host(mac, name, ip, active=1, disallow=0, access="granted"):
         "X_AVM-DE_Disallow": disallow,
         "X_AVM-DE_WANAccess": access,
         "X_AVM-DE_Guest": 0,
+        "X_AVM-DE_Priority": 0,
+        "X_AVM-DE_FilterProfileID": "filtprof1",
     }
 
 
@@ -74,6 +86,8 @@ class FakeBox:
         self.hosts[3]["InterfaceType"] = "Ethernet"
         self.hosts[0]["X_AVM-DE_Speed"] = 72
         self.calls_allowed = True
+        self.alarms = [False] * 3
+        self.storage = {"NewFTPEnable": True, "NewSMBEnable": False}
         today = dt_util.now().strftime("%d.%m.%y 08:00")
         self.call_list = [
             {"Type": "2", "Caller": "0660", "Name": "Tante", "Date": today},
@@ -89,6 +103,34 @@ class FakeBox:
         self.calls.append((action, args))
         if self.fail:
             raise self.fail
+        if action == "GetFilterProfiles":
+            return {"NewFilterProfileList": PROFILES}
+        if action == "AddHostEntryToFilterProfile":
+            for item in self.hosts:
+                if item["IPAddress"] == args["NewIPv4Address"] and not self.ignore:
+                    item["X_AVM-DE_FilterProfileID"] = args["NewFilterProfileID"]
+            return {}
+        if action == "X_AVM-DE_SetPrioritizationByIP":
+            for item in self.hosts:
+                if item["IPAddress"] == args["NewIPAddress"]:
+                    item["X_AVM-DE_Priority"] = int(args["NewX_AVM-DE_Priority"])
+            return {}
+        if action == "X_AVM-DE_GetAlarmClock":
+            return {
+                "NewX_AVM-DE_AlarmClockEnable": self.alarms[args["NewIndex"]],
+                "NewX_AVM-DE_AlarmClockName": "Wecker",
+                "NewX_AVM-DE_AlarmClockTime": "0830",
+                "NewX_AVM-DE_AlarmClockWeekdays": "SA,SU",
+                "NewX_AVM-DE_AlarmClockPhoneName": "FON1: Telefon",
+            }
+        if action == "X_AVM-DE_SetAlarmClockEnable":
+            self.alarms[args["NewIndex"]] = args["NewX_AVM-DE_AlarmClockEnable"]
+            return {}
+        if service == "X_AVM-DE_Storage1":
+            if action == "GetInfo":
+                return dict(self.storage)
+            self.storage.update(args)
+            return {}
         if service.startswith("WLANConfiguration"):
             if service.endswith("2"):
                 raise FritzServiceError("no 5 GHz")

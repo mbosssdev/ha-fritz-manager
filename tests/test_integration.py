@@ -380,3 +380,72 @@ async def test_capabilities(hass, entry, box):
     box.services = {"X1": SimpleNamespace(actions={"GetInfo": action})}
     result = await respond(hass, "get_capabilities")
     assert result == {"services": {"X1": {"GetInfo": ["NewIndex"]}}}
+
+
+async def choose(hass, mac, option, **kwargs):
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": entity(hass, "select", "profile", mac), "option": option},
+        blocking=True,
+        **kwargs,
+    )
+
+
+async def test_profile(hass, entry, box, hass_read_only_user):
+    name = entity(hass, "select", "profile", PLUG)
+    state = hass.states.get(name)
+    assert state.state == "Standard"
+    assert state.attributes["options"] == ["Standard", "Unbeschränkt", "Kein Internet"]
+    hass_read_only_user.mock_policy({"entities": True})
+    with pytest.raises(Unauthorized):
+        await choose(
+            hass, PLUG, "Kein Internet", context=Context(user_id=hass_read_only_user.id)
+        )
+    with pytest.raises(HomeAssistantError):
+        await choose(hass, HA, "Kein Internet")
+    assert box.get(HA)["X_AVM-DE_FilterProfileID"] == "filtprof1"
+    await choose(hass, PLUG, "Kein Internet")
+    assert box.get(PLUG)["X_AVM-DE_FilterProfileID"] == "filtprof4262"
+    assert hass.states.get(name).state == "Kein Internet"
+    box.ignore = True
+    with pytest.raises(HomeAssistantError):
+        await choose(hass, PLUG, "Standard")
+
+
+@pytest.mark.parametrize(
+    ("key", "check"),
+    [
+        ("alarm_1", lambda box: box.alarms == [False, True, False]),
+        ("server_smb", lambda box: box.storage["NewSMBEnable"]),
+    ],
+)
+async def test_box_switches(hass, entry, box, hass_read_only_user, key, check):
+    state = box_state(hass, "switch", key)
+    assert state.state == "off"
+    hass_read_only_user.mock_policy({"entities": True})
+    data = {"entity_id": state.entity_id}
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            "switch",
+            "turn_on",
+            data,
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    assert not check(box)
+    await hass.services.async_call("switch", "turn_on", data, blocking=True)
+    assert check(box)
+    await entry.runtime_data.async_refresh()
+    assert box_state(hass, "switch", key).state == "on"
+
+
+async def test_priority(hass, entry, box):
+    name = entity(hass, "switch", "priority", PLUG)
+    assert er.async_get(hass).async_get(name).disabled
+    await entry.runtime_data.async_set_priority(PLUG, True)
+    assert entry.runtime_data.data[PLUG].priority is True
+
+
+async def test_alarm_details(hass, entry):
+    assert box_state(hass, "switch", "alarm_0").attributes["time"] == "08:30"

@@ -13,6 +13,8 @@ Integration „FRITZ!Box Tools“ und ersetzt sie nicht.
 Für jedes Gerät, das online ist oder es seit der Einrichtung einmal war:
 
 - **Internetzugang** (Schalter): ein = erlaubt, aus = gesperrt
+- **Zugangsprofil** (Auswahl), auch eigene Profile aus der FRITZ!Box
+- **Priorisiert** (anfangs deaktiviert): Gerät bei voller Leitung bevorzugen
 - **Online** mit IP, MAC, Verbindungsart, WLAN-Name und Mesh-Zugangspunkt
 - **Verbindungsgeschwindigkeit** (anfangs deaktiviert)
 - **Aufwecken** (Wake on LAN) bei Geräten am Kabel
@@ -21,6 +23,8 @@ Für die FRITZ!Box:
 
 - **Neues Gerät**: Ereignis, sobald ein unbekanntes Gerät auftaucht
 - Geräte online, Geräte ohne Internet (mit Namen), WLAN-Kanäle
+- Wecker der FRITZ!Box ein- und ausschalten
+- FTP-Server und Netzlaufwerk (SMB) im Heimnetz ein- und ausschalten
 - Verpasste Anrufe heute, wenn der Benutzer die Anrufliste sehen darf
 
 Aktionen, nur für Administratoren:
@@ -52,7 +56,8 @@ offizielle Integration „FRITZ!Box Tools“.
 
 ## Sicherheit
 
-- Sperren und Umbenennen dürfen nur Administratoren. Automationen dürfen es auch.
+- Alle Schalter, Profile und Aktionen sind Administratoren vorbehalten.
+  Automationen dürfen sie auch bedienen.
 - Home Assistant selbst lässt sich nicht sperren, sonst wäre der Fernzugriff weg.
 - Vor jeder Sperre wird die aktuelle IP-Adresse des Geräts neu abgefragt, damit
   nicht das falsche Gerät getroffen wird.
