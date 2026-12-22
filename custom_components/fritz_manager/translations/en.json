@@ -1,0 +1,91 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to the FRITZ!Box",
+        "description": "Create a separate user under System > FRITZ!Box Users with the permission “FRITZ!Box Settings” and use it here.",
+        "data": {
+          "host": "Address",
+          "username": "Username",
+          "password": "Password",
+          "ssl": "Use an encrypted connection"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log in again",
+        "description": "The FRITZ!Box refused the login.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Login or permission refused",
+      "cannot_connect": "Cannot reach the FRITZ!Box. Is access for applications enabled?",
+      "unknown": "Unexpected error, see the log"
+    },
+    "abort": {
+      "already_configured": "This FRITZ!Box is already set up",
+      "reauth_successful": "Login renewed",
+      "wrong_device": "This is a different FRITZ!Box"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "Online"
+      }
+    },
+    "switch": {
+      "internet": {
+        "name": "Internet access"
+      }
+    }
+  },
+  "exceptions": {
+    "confirmation_required": {
+      "message": "The FRITZ!Box wants this change confirmed on the device. Please make it in the FRITZ!Box interface."
+    },
+    "request_failed": {
+      "message": "Change failed: {error}"
+    },
+    "unknown_device": {
+      "message": "This device does not belong to FRITZ! Manager or the FRITZ!Box no longer knows it."
+    }
+  },
+  "services": {
+    "rename_device": {
+      "name": "Rename device",
+      "description": "Changes the name in the FRITZ!Box itself.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The network device."
+        },
+        "name": {
+          "name": "Name",
+          "description": "The new name."
+        }
+      }
+    },
+    "set_internet_access": {
+      "name": "Set internet access",
+      "description": "Blocks or allows internet access.",
+      "fields": {
+        "device_id": {
+          "name": "Devices",
+          "description": "One or more network devices."
+        },
+        "allowed": {
+          "name": "Allowed",
+          "description": "On: internet allowed. Off: blocked."
+        }
+      }
+    },
+    "get_devices": {
+      "name": "Get device list",
+      "description": "Returns all known devices, including offline ones."
+    }
+  }
+}

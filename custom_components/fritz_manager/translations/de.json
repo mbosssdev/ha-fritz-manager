@@ -1,0 +1,91 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit der FRITZ!Box verbinden",
+        "description": "Lege in der FRITZ!Box unter System > FRITZ!Box-Benutzer einen eigenen Benutzer mit der Berechtigung „FRITZ!Box Einstellungen“ an und verwende ihn hier.",
+        "data": {
+          "host": "Adresse",
+          "username": "Benutzername",
+          "password": "Passwort",
+          "ssl": "Verschlüsselt verbinden"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Neu anmelden",
+        "description": "Die FRITZ!Box hat die Anmeldung abgelehnt.",
+        "data": {
+          "username": "Benutzername",
+          "password": "Passwort"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Anmeldung oder Berechtigung abgelehnt",
+      "cannot_connect": "FRITZ!Box nicht erreichbar. Ist „Zugriff für Anwendungen zulassen“ eingeschaltet?",
+      "unknown": "Unerwarteter Fehler, siehe Protokoll"
+    },
+    "abort": {
+      "already_configured": "Diese FRITZ!Box ist schon eingerichtet",
+      "reauth_successful": "Anmeldung erneuert",
+      "wrong_device": "Das ist eine andere FRITZ!Box"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "Online"
+      }
+    },
+    "switch": {
+      "internet": {
+        "name": "Internetzugang"
+      }
+    }
+  },
+  "exceptions": {
+    "confirmation_required": {
+      "message": "Die FRITZ!Box verlangt für diese Änderung eine Bestätigung am Gerät. Bitte ändere es direkt in der FRITZ!Box-Oberfläche."
+    },
+    "request_failed": {
+      "message": "Änderung fehlgeschlagen: {error}"
+    },
+    "unknown_device": {
+      "message": "Dieses Gerät gehört nicht zu FRITZ! Manager oder ist der FRITZ!Box nicht mehr bekannt."
+    }
+  },
+  "services": {
+    "rename_device": {
+      "name": "Gerät umbenennen",
+      "description": "Ändert den Namen direkt in der FRITZ!Box.",
+      "fields": {
+        "device_id": {
+          "name": "Gerät",
+          "description": "Das Netzwerkgerät."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Der neue Name."
+        }
+      }
+    },
+    "set_internet_access": {
+      "name": "Internetzugang setzen",
+      "description": "Sperrt den Internetzugang oder gibt ihn frei.",
+      "fields": {
+        "device_id": {
+          "name": "Geräte",
+          "description": "Ein oder mehrere Netzwerkgeräte."
+        },
+        "allowed": {
+          "name": "Erlaubt",
+          "description": "Ein: Internet erlaubt. Aus: gesperrt."
+        }
+      }
+    },
+    "get_devices": {
+      "name": "Geräteliste abrufen",
+      "description": "Gibt alle bekannten Geräte zurück, auch solche, die offline sind."
+    }
+  }
+}

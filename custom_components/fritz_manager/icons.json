@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "switch": {
+      "internet": {"default": "mdi:web", "state": {"off": "mdi:web-off"}}
+    }
+  },
+  "services": {
+    "rename_device": {"service": "mdi:rename"},
+    "set_internet_access": {"service": "mdi:web-check"},
+    "get_devices": {"service": "mdi:format-list-bulleted"}
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "domain": "fritz_manager",
+  "name": "FRITZ! Manager",
+  "codeowners": ["@mbosssdev"],
+  "config_flow": true,
+  "dependencies": ["network"],
+  "documentation": "https://github.com/mbosssdev/ha-fritz-manager",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/mbosssdev/ha-fritz-manager/issues",
+  "loggers": ["fritzconnection"],
+  "requirements": ["fritzconnection>=1.15.1"],
+  "version": "0.1.0"
+}

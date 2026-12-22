@@ -1,0 +1,24 @@
+rename_device:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: fritz_manager
+    name:
+      required: true
+      selector:
+        text:
+set_internet_access:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: fritz_manager
+          multiple: true
+    allowed:
+      required: true
+      selector:
+        boolean:
+get_devices:
